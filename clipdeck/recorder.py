@@ -4,6 +4,7 @@ Encoding: GPU by default (falls back to CPU x264 if the card can't encode), or C
 the "encoder" setting says so. Polaris cards (RX 470/480/570/580/590) are always CPU:
 the RX 570's encoder (VCE) hung and reset the GPU on 2026-11-16 and took the whole
 desktop down, so on a PC with one of those no setting can turn GPU encoding on.
+The one exception is a file made by hand on that PC; see polaris_allowed.
 """
 
 from __future__ import annotations
@@ -11,12 +12,15 @@ from __future__ import annotations
 import collections
 import logging
 import os
+import re
 import signal
 import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .config import CONFIG_DIR
 
 log = logging.getLogger("clipdeck.recorder")
 
@@ -40,6 +44,39 @@ def blocked_gpu() -> str | None:
     return None
 
 
+# Made by hand, never by Clipdeck or its settings, so nobody turns this on by accident.
+POLARIS_OPT_IN = CONFIG_DIR / "allow-polaris-gpu"
+POLARIS_FIXED_KERNEL = (7, 2, 13)  # "drm/amdgpu: Fix VCE 3 ring align_mask"
+
+
+def polaris_allowed(check_log: bool = False) -> bool:
+    """Whether this PC opted in to GPU encoding on a Polaris card, and it's still safe.
+
+    check_log also looks for an encoder hang since the opt-in. One hang turns it off for
+    good: Clipdeck starts at login, so otherwise it could freeze the PC on every boot.
+    """
+    if not POLARIS_OPT_IN.exists():
+        return False
+    version = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", os.uname().release)
+    if not version or tuple(int(n or 0) for n in version.groups()) < POLARIS_FIXED_KERNEL:
+        return False
+    if not check_log:
+        return True
+    try:
+        since = int(POLARIS_OPT_IN.stat().st_mtime)
+        r = subprocess.run(
+            ["journalctl", "-q", "_TRANSPORT=kernel", "--since", f"@{since}", "--no-pager", "-o", "cat",
+             "-n", "1", "--grep", r"ring vce\d* timeout"],
+            capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if r.stdout.strip():
+        log.error("the graphics card's encoder hung; using the CPU from now on")
+        POLARIS_OPT_IN.replace(POLARIS_OPT_IN.with_suffix(".hung"))
+        return False
+    return not r.stderr.strip()  # can't read the log: stay on the CPU
+
+
 def pick_monitor(wanted: str) -> str:
     """The monitor to capture: the saved one if it's connected, otherwise the first one.
 
@@ -58,10 +95,10 @@ def pick_monitor(wanted: str) -> str:
     return wanted or "screen"
 
 
-def encoder_for(setting: str) -> tuple[str, str]:
+def encoder_for(setting: str, check_log: bool = False) -> tuple[str, str]:
     """(encoder, why) for the recorder: "gpu" or "cpu"."""
     bad = blocked_gpu()
-    if bad:
+    if bad and not polaris_allowed(check_log):
         return "cpu", f"This graphics card ({bad}, AMD Polaris) froze a PC while encoding, so Clipdeck always uses the CPU on it."
     if setting == "cpu":
         return "cpu", "Set to CPU in Settings."
@@ -159,7 +196,7 @@ class Recorder:
 
     def command(self) -> list[str]:
         r = self.config["recorder"]
-        enc, _ = encoder_for(r.get("encoder", "gpu"))
+        enc, _ = encoder_for(r.get("encoder", "gpu"), check_log=True)
         cmd = GSR + [
             "-w", pick_monitor(r["monitor"]),
             "-encoder", enc, "-k", "h264",
@@ -371,6 +408,6 @@ class Recorder:
             "session_since": self.session_started if self.session else None,
             "buffer_seconds": self.config["recorder"]["replay_seconds"],
             "encoder": dict(zip(("used", "why"), encoder_for(self.config["recorder"].get("encoder", "gpu")))),
-            "encoder_locked": blocked_gpu() is not None,
+            "encoder_locked": blocked_gpu() is not None and not polaris_allowed(),
             "log": list(self.log_tail)[-12:],
         }
