@@ -50,7 +50,7 @@ export type Settings = {
   hype: { enabled: boolean; threshold_db: number; min_ms: number; cooldown_s: number };
   feedback: { sound: boolean; notification: boolean; volume: number };
   storage: { max_gb: number; auto_clean: boolean; trash_days: number };
-  hotkeys: { clip: string; record: string };
+  hotkeys: { clip: string; record: string; any_modifiers?: boolean };
   server: { port: number; lan: boolean; passcode: string };
   share: { discord_webhook: string };
 };

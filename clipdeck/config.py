@@ -68,6 +68,8 @@ DEFAULTS: dict = {
     "hotkeys": {
         "clip": "F8",
         "record": "",  # start/stop a full recording
+        # Also fire while Shift/Ctrl/Alt are held (sprinting, crouching). Off = only the bare key.
+        "any_modifiers": True,
     },
     "server": {
         "port": 7878,

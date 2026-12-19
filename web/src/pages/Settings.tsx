@@ -242,6 +242,13 @@ export function Settings() {
               <Row title="Start / stop full recording" desc="Records everything until you press it again, like a normal screen recording.">
                 <HotkeyInput value={s.hotkeys.record ?? ""} onChange={(v) => set({ hotkeys: { record: v } })} />
               </Row>
+              {keys?.desktop && (
+                <Row title="Work while holding other keys" desc={s.hotkeys.any_modifiers !== false
+                  ? "Hotkeys also fire while you hold Shift, Ctrl or Alt, like when sprinting or crouching."
+                  : "Only the key on its own. Holding Shift, Ctrl or Alt stops it from firing."}>
+                  <Toggle label="Work while holding other keys" checked={s.hotkeys.any_modifiers !== false} onChange={(v) => set({ hotkeys: { any_modifiers: v } })} />
+                </Row>
+              )}
             </div>
           </Group>
 
