@@ -848,7 +848,7 @@ function TextEditor({ t, T, total, change, remove }: { t: TextItem; T: number; t
 }
 
 type Ghost = { id: string; a: number; b: number };
-type Drag = { kind: string; id: string; x0: number; a: number; b: number; moved: boolean; pointer: number };
+type Drag = { kind: string; id: string; x0: number; x: number; a: number; b: number; moved: boolean; pointer: number };
 
 function Timeline({ p, clips, T, total, sel, onSeek, onScrub, onRelease, onGrab, onLetGo, onPeek, onSelect, onTrimSeg, onMoveText }: {
   p: Project; clips: Record<string, Clip>; T: number; total: number; sel: { kind: "seg" | "text"; id: string } | null;
@@ -888,7 +888,7 @@ function Timeline({ p, clips, T, total, sel, onSeek, onScrub, onRelease, onGrab,
   const begin = (e: React.PointerEvent, kind: string, id: string, a: number, b: number) => {
     e.stopPropagation();
     e.preventDefault();
-    drag.current = { kind, id, x0: e.clientX, a, b, moved: false, pointer: e.pointerId };
+    drag.current = { kind, id, x0: e.clientX, x: e.clientX, a, b, moved: false, pointer: e.pointerId };
     onGrab();
     el.current?.setPointerCapture(e.pointerId);
     if (kind !== "seek") setGhost({ id, a, b });
@@ -897,6 +897,7 @@ function Timeline({ p, clips, T, total, sel, onSeek, onScrub, onRelease, onGrab,
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.pointer) return;
+    d.x = e.clientX;
     if (Math.abs(e.clientX - d.x0) > 2) d.moved = true;
     const dt = (e.clientX - d.x0) / pxPerSec();
     if (d.kind === "seek") {
@@ -932,7 +933,8 @@ function Timeline({ p, clips, T, total, sel, onSeek, onScrub, onRelease, onGrab,
     drag.current = null;
     pending.current = null; // drop a preview update still waiting for the next frame
     if (d.kind === "seek") {
-      const t = timeAt(e.clientX);
+      // A cancelled touch reports position 0, so use where the finger last was.
+      const t = timeAt(e.type === "pointercancel" ? d.x : e.clientX);
       setScrubT(null);
       onSeek(t);
       onLetGo(t);
@@ -958,6 +960,8 @@ function Timeline({ p, clips, T, total, sel, onSeek, onScrub, onRelease, onGrab,
       <div
         ref={el}
         className={`ed-timeline${ghost || scrubT !== null ? " dragging" : ""}`}
+        // Sideways finger drags scrub; once zoomed in they scroll the timeline instead.
+        style={{ touchAction: zoom > 1 ? "pan-x" : "pan-y" }}
         onPointerDown={(e) => begin(e, "seek", "", 0, 0)}
         onPointerMove={move}
         onPointerUp={finish}

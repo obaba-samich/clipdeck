@@ -441,6 +441,7 @@ export function ClipView() {
 function Timeline({ id, dur, t, trim, onSeek, onScrub, onGrab, onLetGo, onTrim }: { id: string; dur: number; t: number; trim: { a: number; b: number }; onSeek: (s: number) => void; onScrub: (s: number) => void; onGrab: () => void; onLetGo: () => void; onTrim: (a: number, b: number) => void }) {
   const el = useRef<HTMLDivElement>(null);
   const drag = useRef<"a" | "b" | "seek" | null>(null);
+  const lastX = useRef(0);
   const [stripOk, setStripOk] = useState(true);
   const pct = (s: number) => `${(s / (dur || 1)) * 100}%`;
 
@@ -451,12 +452,14 @@ function Timeline({ id, dur, t, trim, onSeek, onScrub, onGrab, onLetGo, onTrim }
   const down = (e: React.PointerEvent, what: "a" | "b" | "seek") => {
     e.stopPropagation();
     drag.current = what;
+    lastX.current = e.clientX;
     onGrab();
     el.current?.setPointerCapture(e.pointerId);
     if (what === "seek") onSeek(at(e.clientX));
   };
   const move = (e: React.PointerEvent) => {
     if (!drag.current) return;
+    lastX.current = e.clientX;
     const s = at(e.clientX);
     if (drag.current === "a") onTrim(Math.min(s, trim.b - 0.5), trim.b);
     else if (drag.current === "b") onTrim(trim.a, Math.max(s, trim.a + 0.5));
@@ -464,7 +467,8 @@ function Timeline({ id, dur, t, trim, onSeek, onScrub, onGrab, onLetGo, onTrim }
   };
   const up = (e: React.PointerEvent) => {
     if (!drag.current) return;
-    const s = at(e.clientX);
+    // A cancelled touch reports position 0, so use where the finger last was.
+    const s = at(e.type === "pointercancel" ? lastX.current : e.clientX);
     const what = drag.current;
     drag.current = null;
     // Land exactly where the drag ended (a trim handle stops at its limit).
